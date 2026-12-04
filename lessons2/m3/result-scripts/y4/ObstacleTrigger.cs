@@ -11,8 +11,8 @@ namespace Lessons.M3.Y4
 
         private void OnTriggerEnter(Collider other)
         {
-            GameController gameController = FindFirstObjectByType<GameController>();
-            gameController.GameOver();
+            GameController gc = FindAnyObjectByType<GameController>();
+            gc.GameOver();
         }
     }
 }

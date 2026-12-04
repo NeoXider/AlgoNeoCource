@@ -26,7 +26,7 @@ namespace Lessons.M3.Y1
 
         private void Jump()
         {
-            rb.velocity = new Vector3(0, jumpForce, 0);
+            rb.linearVelocity = new Vector3(0, jumpForce, 0);
         }
     }
 }

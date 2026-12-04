@@ -4,21 +4,19 @@ namespace Lessons.M6.Y4
 {
     public class ScrollingBackground : MonoBehaviour
     {
-        [SerializeField] private float speed = 0.5f;
-        [SerializeField] private float resetY = -10f;
-        [SerializeField] private float startY = 10f;
+        public float speed = 1f;
+        public float loopHeight = 10f;
 
+        // Вызывается каждый кадр
         void Update()
         {
             // Медленно тянем фон вниз
             transform.position += Vector3.down * speed * Time.deltaTime;
 
-            if (transform.position.y < resetY)
+            // Уехал на высоту одной картинки — возвращаем наверх
+            if (transform.position.y <= -loopHeight)
             {
-                // Ушёл слишком низко — возвращаем наверх
-                Vector3 position = transform.position;
-                position.y = startY;
-                transform.position = position;
+                transform.position += Vector3.up * loopHeight;
             }
         }
     }

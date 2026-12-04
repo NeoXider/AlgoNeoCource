@@ -8,25 +8,23 @@ namespace Lessons.M3.Y4
         public float spawnInterval = 1.5f;
 
         private float timer;
-        private GameController gameController;
+        private GameController gc;
 
         private void Start()
         {
-            gameController = FindFirstObjectByType<GameController>();
+            gc = FindAnyObjectByType<GameController>();
         }
 
         private void Update()
         {
-            if (gameController.isGameOver)
+            if (!gc.isGameOver)
             {
-                return;
-            }
-
-            timer += Time.deltaTime;
-            if (timer >= spawnInterval)
-            {
-                timer = 0f;
-                Instantiate(obstaclePrefab, transform.position, Quaternion.identity);
+                timer += Time.deltaTime;
+                if (timer >= spawnInterval)
+                {
+                    timer = 0f;
+                    Instantiate(obstaclePrefab, transform.position, Quaternion.identity);
+                }
             }
         }
     }

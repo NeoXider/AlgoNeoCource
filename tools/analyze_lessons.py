@@ -9,22 +9,37 @@ Examples:
   py tools/analyze_lessons.py --root lessons2 --module m5 --csv lesson-report.csv
   py tools/analyze_lessons.py --root lessons2 --allow-quiz-without-explanations
   py tools/analyze_lessons.py --root lessons2 --skip-contains
+  py tools/analyze_lessons.py --root lessons2 --html report.html --json report.json
 
 Besides the methodology norms the script also validates every ```check block:
 each `contains` is bound to the nearest preceding `filename` (the same way the
 Unity checker does) and must literally occur in the matching
 result-scripts/<lesson>/<file>. It also measures code load: size of csharp
 blocks, streaks of consecutive code slides and the size of practice sections.
+
+Difficulty (0–100) adds weighted C# concept load (30%), Unity load (5%), code lines (25%),
+largest code block (10%), practice steps (10%), prose words (10%) and average
+sentence length (10%). Each value is divided by its maximum across module 4
+of the whole root and capped at 1.5; the final sum is capped at 100. Concept
+first use, explanation and later reuse follow course2.json order, then numeric lesson order.
+The existing quality score and checks are independent of these new metrics.
+C# programming ideas are introduced by theory sections rather than template
+keywords. U2.md declared lesson topics are compared with detected concepts.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import json
 import re
+import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from statistics import mean
+
+from lesson_metrics import build_analysis
+from lesson_report_html import render_html
 
 
 @dataclass
@@ -66,6 +81,9 @@ class LessonReport:
     issues: str
     quiz_notes: str
     check_notes: str
+    repeat_notes: str
+    optional_rules: int
+    rule_notes: str
     chunk_notes: str
 
 
@@ -126,6 +144,8 @@ def parse_args() -> argparse.Namespace:
         help="Print exact quiz ids/lines that are not followed by a nearby explanation slide.",
     )
     parser.add_argument("--csv", default="", help="Optional CSV output path.")
+    parser.add_argument("--html", default="", help="Write one offline HTML report with inline SVG charts.")
+    parser.add_argument("--json", default="", help="Write all metrics, concept timeline and violations as JSON.")
     return parser.parse_args()
 
 
@@ -302,6 +322,225 @@ def check_groups(block: Block) -> tuple[list[tuple[str, list[str]]], list[str]]:
     return groups, orphans
 
 
+# Правила, которые понимает плагин (AlgoNeoYamlChecker), и их параметры.
+SCALAR_RULES = {"object_exists", "filename", "contains", "scene_name"}
+NESTED_RULES = {
+    "component_exists": {"object", "prefab", "type"},
+    "field": {"object", "prefab", "type", "name", "equals", "count", "tolerance"},
+}
+# Правила плагина без компонента: On Click кнопки, список сцен сборки, Player Settings.
+OTHER_RULES = {
+    "onclick": {"object", "target", "method"},
+    "event": {"object", "prefab", "type", "name", "target", "method"},
+    "build_scene": {"name", "first"},
+    "player_setting": {"name", "equals", "tolerance"},
+}
+TRUE_WORDS = {"true", "yes", "да"}
+FALSE_WORDS = {"false", "no", "нет"}
+
+
+@dataclass
+class RuleItem:
+    key: str
+    value: str
+    attrs: dict[str, str]
+    line: int
+    optional: bool = False
+
+
+def _split_flow(text: str) -> list[str]:
+    """Split `{ a: "x", b: 1 }` by commas outside quotes."""
+    inner = text.strip()
+    if inner.startswith("{"):
+        inner = inner[1:]
+    if inner.endswith("}"):
+        inner = inner[:-1]
+    parts: list[str] = []
+    current = []
+    quote = ""
+    for char in inner:
+        if quote:
+            current.append(char)
+            if char == quote:
+                quote = ""
+            continue
+        if char in "\"'":
+            quote = char
+            current.append(char)
+        elif char == ",":
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    parts.append("".join(current))
+    return [part.strip() for part in parts if part.strip()]
+
+
+def parse_rule_items(block: Block) -> list[RuleItem]:
+    """Rule items of a check block, the way the plugin reads them.
+
+    A dashed line starts a rule; the following non-dashed `key: value` lines indented deeper
+    than the dash are its parameters (object/type/... and `optional`).
+    """
+    items: list[RuleItem] = []
+    current: RuleItem | None = None
+    current_indent = -1
+    for offset, line in enumerate(block.text.splitlines()):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or stripped == "rules:":
+            continue
+        indent = len(line) - len(line.lstrip())
+        match = re.match(r"^(-\s*)?([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)$", stripped)
+        if not match:
+            items.append(RuleItem("?", stripped, {}, block.start_line + 1 + offset))
+            current = None
+            continue
+        dashed = bool(match.group(1))
+        key = match.group(2).lower().replace("-", "_")
+        rest = match.group(3)
+        if not dashed and current is not None and indent > current_indent:
+            current.attrs[key] = scalar_value(rest)
+            continue
+        if not dashed:
+            # Заголовки блока вроде "type: scene" — плагин их пропускает.
+            current = None
+            continue
+        current = RuleItem(key, "", {}, block.start_line + 1 + offset)
+        current_indent = indent
+        items.append(current)
+        if rest.strip().startswith("{"):
+            for part in _split_flow(rest):
+                sub = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)$", part)
+                if sub:
+                    current.attrs[sub.group(1).lower().replace("-", "_")] = scalar_value(sub.group(2))
+        else:
+            current.value = scalar_value(rest)
+    for item in items:
+        flag = item.attrs.pop("optional", None)
+        if flag is not None:
+            item.optional = flag.strip().lower() in TRUE_WORDS
+            if flag.strip().lower() not in TRUE_WORDS | FALSE_WORDS:
+                item.attrs["optional?"] = flag
+    return items
+
+
+def rule_errors(items: list[RuleItem]) -> list[str]:
+    """Rules the plugin would fail on its own: unknown keys, missing or unknown parameters."""
+    errors: list[str] = []
+    for item in items:
+        where = f"line {item.line}"
+        if item.key in SCALAR_RULES:
+            if not item.value:
+                errors.append(f"{where}: {item.key} without value")
+            extra = sorted(set(item.attrs) - set())
+            if extra:
+                errors.append(f"{where}: {item.key} has unknown parameters {extra}")
+        elif item.key in NESTED_RULES:
+            allowed = NESTED_RULES[item.key]
+            attrs = dict(item.attrs)
+            if item.key == "component_exists" and item.value and "type" not in attrs:
+                attrs["type"] = item.value
+            unknown = sorted(set(attrs) - allowed)
+            if unknown:
+                errors.append(f"{where}: {item.key} has unknown parameters {unknown}")
+            if not attrs.get("type"):
+                errors.append(f"{where}: {item.key} without type")
+            if "object" in attrs and "prefab" in attrs:
+                errors.append(f"{where}: {item.key} has both object and prefab")
+            if item.key == "field":
+                if not attrs.get("object") and not attrs.get("prefab"):
+                    errors.append(f"{where}: field needs object or prefab")
+                if not attrs.get("name"):
+                    errors.append(f"{where}: field without name")
+                if ("equals" in attrs) == ("count" in attrs):
+                    errors.append(f"{where}: field needs exactly one of equals / count")
+        elif item.key in OTHER_RULES:
+            attrs = dict(item.attrs)
+            unknown = sorted(set(attrs) - OTHER_RULES[item.key])
+            if unknown:
+                errors.append(f"{where}: {item.key} has unknown parameters {unknown}")
+            if item.key == "onclick":
+                for required in ("object", "target", "method"):
+                    if not attrs.get(required):
+                        errors.append(f"{where}: onclick without {required}")
+            elif item.key == "event":
+                if bool(attrs.get("object")) == bool(attrs.get("prefab")):
+                    errors.append(f"{where}: event needs exactly one of object / prefab")
+                for required in ("type", "name", "target", "method"):
+                    if not attrs.get(required):
+                        errors.append(f"{where}: event without {required}")
+            elif item.key == "build_scene":
+                if not (item.value or attrs.get("name")):
+                    errors.append(f"{where}: build_scene without scene name")
+                if "first" in attrs and attrs["first"].strip().lower() not in TRUE_WORDS | FALSE_WORDS:
+                    errors.append(f"{where}: build_scene first must be true or false")
+            elif item.key == "player_setting":
+                if not attrs.get("name"):
+                    errors.append(f"{where}: player_setting without name")
+                if "equals" not in attrs:
+                    errors.append(f"{where}: player_setting without equals")
+        else:
+            errors.append(f"{where}: unknown rule '{item.key}'")
+    return errors
+
+
+def check_atoms(block: Block) -> set[tuple[str, ...]]:
+    """Turn a check block into a set of independent facts it verifies."""
+    atoms: set[tuple[str, ...]] = set()
+    filename = ""
+    for item in parse_rule_items(block):
+        attrs = item.attrs
+        if item.key == "filename":
+            filename = item.value
+            atoms.add(("filename", item.value))
+        elif item.key == "contains":
+            atoms.add(("contains", filename, item.value))
+        elif item.key == "component_exists":
+            target = attrs.get("object") or ("prefab:" + attrs["prefab"] if attrs.get("prefab") else "")
+            atoms.add(("component", target, attrs.get("type") or item.value))
+        elif item.key == "field":
+            target = attrs.get("object") or ("prefab:" + attrs.get("prefab", ""))
+            expected = attrs.get("equals", "count=" + attrs.get("count", ""))
+            atoms.add(("field", target, attrs.get("type", ""), attrs.get("name", ""), expected))
+        else:
+            atoms.add((item.key, item.value) + tuple(sorted(attrs.items())))
+    return atoms
+
+
+def repeated_checks(path: Path, check_blocks: list[Block]) -> list[str]:
+    """Checks that verify nothing new and are green before the student does the step.
+
+    Two cases: every rule was already checked earlier in this lesson, or the block looks only
+    at script text that the previous lesson's result scripts already contain.
+    """
+    previous_dir = path.parent / "result-scripts" / f"y{lesson_number(path) - 1}"
+    previous_sources: dict[str, str | None] = {}
+
+    def in_previous(filename: str, term: str | None) -> bool:
+        if filename not in previous_sources:
+            source_path = previous_dir / filename
+            previous_sources[filename] = (
+                source_path.read_text(encoding="utf-8") if source_path.exists() else None
+            )
+        source = previous_sources[filename]
+        return source is not None and (term is None or term in source)
+
+    notes: list[str] = []
+    seen: set[tuple[str, ...]] = set()
+    for block in check_blocks:
+        atoms = check_atoms(block)
+        if atoms and atoms <= seen:
+            notes.append(f"line {block.start_line} (repeats earlier checks)")
+        elif atoms and all(
+            (atom[0] == "filename" and in_previous(atom[1], None))
+            or (atom[0] == "contains" and in_previous(atom[1], atom[2]))
+            for atom in atoms
+        ):
+            notes.append(f"line {block.start_line} (true since previous lesson)")
+        seen |= atoms
+    return notes
+
+
 def verify_checks(path: Path, check_blocks: list[Block]) -> tuple[int, int, list[str]]:
     """Check that every `contains` literally occurs in the matching result script."""
     scripts_dir = path.parent / "result-scripts" / path.stem
@@ -322,10 +561,11 @@ def verify_checks(path: Path, check_blocks: list[Block]) -> tuple[int, int, list
                 failed += len(terms)
                 notes.append(f"line {block.start_line}: no result script {rel(source_path)}")
                 continue
-            source = source_path.read_text(encoding="utf-8").lower()
+            # С плагина 1.7.0 `contains` сравнивается с учётом регистра — проверяем так же.
+            source = source_path.read_text(encoding="utf-8")
             for term in terms:
                 checked += 1
-                if term.lower() not in source:
+                if term not in source:
                     failed += 1
                     notes.append(f"line {block.start_line} [{filename}]: not found -> {term}")
     return checked, failed, notes
@@ -480,6 +720,9 @@ def analyze_file(
         contains_checked, contains_failed, check_notes = 0, 0, []
     else:
         contains_checked, contains_failed, check_notes = verify_checks(path, checks)
+    repeat_notes = repeated_checks(path, checks)
+    rule_items = [item for block in checks for item in parse_rule_items(block)]
+    rule_notes = [note for block in checks for note in rule_errors(parse_rule_items(block))]
     module = path.parent.name
     current_lesson = lesson_number(path)
     is_edge_lesson = current_lesson == 1 or current_lesson == last_lesson_by_module.get(module)
@@ -547,6 +790,9 @@ def analyze_file(
         issues.append("empty slides")
     if quiz_no_explain and not args.allow_quiz_without_explanations:
         issues.append(f"quiz may lack explanation: {len(quiz_no_explain)}")
+    rule_errors_count = sum(len(rule_errors(parse_rule_items(block))) for block in checks)
+    if rule_errors_count:
+        issues.append(f"check rule errors: {rule_errors_count}")
     if contains_failed:
         issues.append(f"contains not found: {contains_failed}")
     if int(chunks["long_blocks"]):
@@ -582,6 +828,9 @@ def analyze_file(
         issues="; ".join(issues),
         quiz_notes="; ".join(quiz_no_explain),
         check_notes="; ".join(check_notes),
+        repeat_notes=", ".join(repeat_notes),
+        optional_rules=sum(1 for item in rule_items if item.optional),
+        rule_notes="; ".join(rule_notes),
         chunk_notes="; ".join(str(note) for note in chunks["notes"]),
     )
 
@@ -640,6 +889,13 @@ def summarize(reports: list[LessonReport]) -> list[dict[str, object]]:
 
 
 def main() -> int:
+    # Works for the Windows console and redirected pipes; tolerate test streams
+    # and hosts that expose no reconfigure() method.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (AttributeError, OSError, ValueError):
+            pass
     args = parse_args()
     root = Path(args.root)
     files = lesson_files(root, args.module, args.include_support_files)
@@ -724,6 +980,23 @@ def main() -> int:
             if report.check_notes:
                 print(f"- {report.file}: {report.check_notes}")
 
+    print()
+    total_rules = sum(len(report.rule_notes.split("; ")) if report.rule_notes else 0 for report in reports)
+    print(f"Check rule syntax: optional rules {sum(report.optional_rules for report in reports)}, "
+          f"errors {total_rules}")
+    for report in reports:
+        if report.rule_notes:
+            print(f"- {report.file}: {report.rule_notes}")
+
+    repeated = [report for report in reports if report.repeat_notes]
+    print()
+    print("Always-green checks (soft, not scored): nothing in the block depends on the current step")
+    if repeated:
+        for report in repeated:
+            print(f"- {report.file}: {report.repeat_notes}")
+    else:
+        print("(none)")
+
     chunky = [report for report in reports if report.chunk_notes]
     print()
     print("Code load warnings (soft, not scored)")
@@ -761,6 +1034,64 @@ def main() -> int:
             writer.writerows(asdict(report) for report in reports)
         print()
         print(f"CSV written: {args.csv}")
+
+    analysis = build_analysis(root, files, report_rows, summarize(reports), global_issues,
+                              code_block_reader=csharp_blocks)
+    print()
+    print("Difficulty")
+    print(analysis["difficulty"]["note"])
+    if args.module:
+        print("Concept first uses/explanations also follow the whole-root course order.")
+    print_table(
+        [
+            {"lesson": row["lesson"], "difficulty": (round(row["difficulty"])
+             if row["difficulty"] is not None else "n/a"),
+             "new_concepts": row["new_concepts_count"],
+             "csharp_load": row["new_concept_load"],
+             "unity_count": row["new_unity_concepts_count"],
+             "unity_load": row["unity_load"],
+             "unexplained": len(row["unexplained_concepts"]),
+             "ceiling_flags": ", ".join(row["ceiling_flags"])}
+            for row in analysis["lessons"]
+        ],
+        ["lesson", "new_concepts", "csharp_load", "unity_count", "unity_load",
+         "difficulty", "unexplained", "ceiling_flags"],
+    )
+    print()
+    print("Unexplained concepts")
+    if analysis["unexplained_concepts"]:
+        for finding in analysis["unexplained_concepts"]:
+            print(f"- {finding['lesson']}: {finding['label']} "
+                  f"(line {finding['first_code_line']})")
+    else:
+        print("(none)")
+    print()
+    print("Repetition")
+    print_table(
+        [
+            {"lesson": row["lesson"], "new_csharp": row["new_concepts_count"],
+             "csharp_load": row["new_concept_load"], "reinforced": row["reinforced_concepts_count"]}
+            for row in analysis["lessons"]
+        ],
+        ["lesson", "new_csharp", "csharp_load", "reinforced"],
+    )
+    print()
+    print("Понятия без повторения")
+    if analysis["concepts_without_repetition"]:
+        for concept in analysis["concepts_without_repetition"]:
+            print(f"- {concept['lesson']}: {concept['label']}")
+    else:
+        print("(none)")
+    for output, content in (
+        (args.html, render_html(analysis) if args.html else ""),
+        (args.json, json.dumps(analysis, ensure_ascii=False, indent=2, allow_nan=False)
+         if args.json else ""),
+    ):
+        if output:
+            destination = Path(output)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(content + "\n", encoding="utf-8")
+            print(f"Report written: {output}")
 
     return 0
 

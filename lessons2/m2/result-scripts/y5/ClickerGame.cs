@@ -24,7 +24,7 @@ namespace Lessons.M2.Y5
         private void Start()
         {
             UpgradeClickPower(2);
-            UpdateScoreText();
+            Debug.Log("Старт. Сила клика: " + clickPower);
         }
 
         private void Update()
@@ -37,6 +37,7 @@ namespace Lessons.M2.Y5
         public void OnPointerDown(PointerEventData eventData)
         {
             score += clickPower;
+            Debug.Log("Счёт: " + score);
             PlayClickFeedback();
         }
 

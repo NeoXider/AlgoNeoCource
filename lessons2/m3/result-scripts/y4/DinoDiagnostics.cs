@@ -13,11 +13,17 @@ namespace Lessons.M3.Y4
 
         private void Start()
         {
-            Debug.Log($"hasEnoughCoins = {coins >= needCoins}");
-            Debug.Log($"isFastEnough = {speed > minSpeed}");
-            Debug.Log($"isDefaultSkin = {skinName == "Dino"}");
-            Debug.Log($"isNameAllowed = {skinName != bannedName}");
-            Debug.Log($"isNonNegativeCoins = {coins >= 0}");
+            bool hasEnoughCoins = coins >= needCoins;
+            bool isFastEnough = speed > minSpeed;
+            bool isDefaultSkin = skinName == "Dino";
+            bool isNameAllowed = skinName != bannedName;
+            bool isNonNegativeCoins = coins >= 0;
+
+            Debug.Log($"hasEnoughCoins = {hasEnoughCoins}");
+            Debug.Log($"isFastEnough = {isFastEnough}");
+            Debug.Log($"isDefaultSkin = {isDefaultSkin}");
+            Debug.Log($"isNameAllowed = {isNameAllowed}");
+            Debug.Log($"isNonNegativeCoins = {isNonNegativeCoins}");
         }
     }
 }

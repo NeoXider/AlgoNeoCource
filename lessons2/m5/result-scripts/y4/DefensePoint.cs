@@ -4,21 +4,36 @@ namespace Lessons.M5.Y4
 {
     public class DefensePoint : MonoBehaviour
     {
-        public int health = 10;
+        public int maxHealth = 10;
+        public DefenceUI gameUI;
+        public DefenceController gameController;
 
-        public void TakeDamage(int damage)
+        private int currentHealth;
+
+        // Вызывается один раз при старте сцены
+        void Start()
         {
-            health -= damage;
-
-            if (HasLost())
-            {
-                Debug.Log("База разрушена!");
-            }
+            currentHealth = maxHealth;
+            gameUI.ShowWallHealth(currentHealth);
         }
 
-        public bool HasLost()
+        // Получает урон от врага, который дошёл до стены
+        public void TakeDamage(int damage)
         {
-            return health <= 0;
+            currentHealth -= damage;
+
+            // Меньше нуля прочность не бывает
+            if (currentHealth < 0)
+            {
+                currentHealth = 0;
+            }
+
+            gameUI.ShowWallHealth(currentHealth);
+
+            if (currentHealth == 0)
+            {
+                gameController.GameOver();
+            }
         }
     }
 }

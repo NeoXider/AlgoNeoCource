@@ -5,45 +5,59 @@ namespace Lessons.M5.Y3
     public class EnemyUnit : MonoBehaviour
     {
         public int maxHealth = 3;
-        public float moveSpeed = 2f;
+        public float moveSpeed = 1.2f;
+        public int wallDamage = 1;
 
         private int currentHealth;
 
+        // Вызывается один раз при появлении врага
         void Start()
         {
             currentHealth = maxHealth;
         }
 
+        // Вызывается каждый кадр
         void Update()
         {
-            transform.Translate(Vector3.left * moveSpeed * Time.deltaTime, Space.World);
+            // Идём вниз, к стене
+            transform.position += Vector3.down * moveSpeed * Time.deltaTime;
         }
 
-        public bool IsAlive()
-        {
-            return currentHealth > 0;
-        }
-
+        // Получает урон от стрелы
         public void TakeDamage(int damage)
         {
-            currentHealth -= damage;
-
-            if (!IsAlive())
-            {
-                Destroy(gameObject);
-            }
-        }
-
-        void OnTriggerEnter2D(Collider2D other)
-        {
-            DefensePoint defensePoint = other.GetComponent<DefensePoint>();
-
-            if (defensePoint == null)
+            // Уже побеждённый враг урон не получает
+            if (currentHealth <= 0)
             {
                 return;
             }
 
-            defensePoint.TakeDamage(1);
+            currentHealth -= damage;
+
+            if (currentHealth <= 0)
+            {
+                Die();
+            }
+        }
+
+        // Гибель врага
+        private void Die()
+        {
+            Destroy(gameObject);
+        }
+
+        // Вызывается, когда враг коснулся другого коллайдера
+        void OnTriggerEnter2D(Collider2D other)
+        {
+            DefensePoint wall = other.GetComponent<DefensePoint>();
+
+            // Это не стена — идём дальше
+            if (wall == null)
+            {
+                return;
+            }
+
+            wall.TakeDamage(wallDamage);
             Destroy(gameObject);
         }
     }

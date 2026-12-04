@@ -13,28 +13,22 @@ namespace Lessons.M2.Y3
 
         private void Start()
         {
-            Debug.Log("Начальный счёт: " + score);
+            Debug.Log("Счёт: " + score);
             Debug.Log("Сила клика: " + clickPower);
-            UpdateScoreText();
+            Debug.Log("Штраф: " + penaltyAmount);
         }
 
         private void Update()
         {
             score -= penaltyAmount * Time.deltaTime;
             transform.localScale = Vector3.one * (1 + score / 100f);
-            UpdateScoreText();
+            textScore.text = ((int)score).ToString();
         }
 
         public void OnPointerDown(PointerEventData eventData)
         {
-            score += clickPower;
+            score = score + clickPower;
             Debug.Log("Счёт: " + score);
-            UpdateScoreText();
-        }
-
-        private void UpdateScoreText()
-        {
-            textScore.text = ((int)score).ToString();
         }
     }
 }

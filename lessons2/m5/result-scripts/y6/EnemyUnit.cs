@@ -5,62 +5,71 @@ namespace Lessons.M5.Y6
     public class EnemyUnit : MonoBehaviour
     {
         public int maxHealth = 3;
-        public float moveSpeed = 2f;
-        public GameManager gameManager;
-        public int reward = 3;
+        public float moveSpeed = 1.2f;
+        public int wallDamage = 1;
+        public int reward = 2;
         public GameObject deathEffectPrefab;
 
         private int currentHealth;
 
+        // Вызывается один раз при появлении врага
         void Start()
         {
             currentHealth = maxHealth;
         }
 
+        // Вызывается каждый кадр
         void Update()
         {
-            transform.Translate(Vector3.left * moveSpeed * Time.deltaTime, Space.World);
+            // Идём вниз, к стене
+            transform.position += Vector3.down * moveSpeed * Time.deltaTime;
         }
 
-        public bool IsAlive()
+        // Получает урон от стрелы
+        public virtual void TakeDamage(int damage)
         {
-            return currentHealth > 0;
-        }
+            // Уже побеждённый враг урон не получает
+            if (currentHealth <= 0)
+            {
+                return;
+            }
 
-        public void TakeDamage(int damage)
-        {
             currentHealth -= damage;
-            if (!IsAlive())
+
+            if (currentHealth <= 0)
             {
                 Die();
             }
         }
 
-        void OnTriggerEnter2D(Collider2D other)
+        // Гибель врага: награда, брызги и исчезновение
+        protected virtual void Die()
         {
-            DefensePoint defensePoint = other.GetComponent<DefensePoint>();
+            // Кошелёк на сцене один — находим его и отдаём награду
+            Wallet wallet = FindAnyObjectByType<Wallet>();
+            wallet.AddCoins(reward);
 
-            if (defensePoint == null)
-            {
-                return;
-            }
-
-            defensePoint.TakeDamage(1);
-            Destroy(gameObject);
-        }
-
-        private void Die()
-        {
+            // Брызги — только если префаб эффекта назначен
             if (deathEffectPrefab != null)
             {
                 Instantiate(deathEffectPrefab, transform.position, Quaternion.identity);
             }
 
-            if (gameManager != null)
+            Destroy(gameObject);
+        }
+
+        // Вызывается, когда враг коснулся другого коллайдера
+        void OnTriggerEnter2D(Collider2D other)
+        {
+            DefensePoint wall = other.GetComponent<DefensePoint>();
+
+            // Это не стена — идём дальше
+            if (wall == null)
             {
-                gameManager.AddCurrency(reward);
+                return;
             }
 
+            wall.TakeDamage(wallDamage);
             Destroy(gameObject);
         }
     }

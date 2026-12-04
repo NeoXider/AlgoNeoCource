@@ -5,45 +5,33 @@ namespace Lessons.M5.Y5
     public class EnemySpawner : MonoBehaviour
     {
         public EnemyUnit enemyPrefab;
-        public Transform bottomPoint;
-        public Transform topPoint;
-        public GameManager gameManager;
-        public float spawnInterval = 2f;
-        public int enemiesPerWave = 3;
-        public float wavePause = 4f;
+        public float spawnInterval = 1.5f;
+        public float rangeX = 2.2f;
 
-        private float nextSpawnTime;
-        private int spawnedInWave;
+        private float timer;
 
+        // Вызывается каждый кадр
         void Update()
         {
-            if (Time.time < nextSpawnTime)
+            timer += Time.deltaTime;
+
+            // Время следующего врага ещё не пришло
+            if (timer < spawnInterval)
             {
                 return;
             }
 
-            if (spawnedInWave < enemiesPerWave)
-            {
-                SpawnEnemy();
-                spawnedInWave++;
-                nextSpawnTime = Time.time + spawnInterval;
-            }
-            else
-            {
-                enemiesPerWave++;
-                spawnedInWave = 0;
-                nextSpawnTime = Time.time + wavePause;
-                Debug.Log("Новая волна. Врагов: " + enemiesPerWave);
-            }
+            timer = 0f;
+            SpawnEnemy();
         }
 
+        // Создаёт врага в случайном месте над экраном
         private void SpawnEnemy()
         {
-            float y = Random.Range(bottomPoint.position.y, topPoint.position.y);
-            Vector3 spawnPosition = new Vector3(transform.position.x, y, 0f);
+            float x = Random.Range(-rangeX, rangeX);
+            Vector3 position = new Vector3(x, transform.position.y, 0f);
 
-            EnemyUnit enemy = Instantiate(enemyPrefab, spawnPosition, Quaternion.identity);
-            enemy.gameManager = gameManager;
+            Instantiate(enemyPrefab, position, Quaternion.identity);
         }
     }
 }

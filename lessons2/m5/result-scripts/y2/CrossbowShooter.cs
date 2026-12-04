@@ -6,30 +6,25 @@ namespace Lessons.M5.Y2
     {
         public GameObject boltPrefab;
         public Transform shootPoint;
-        public float shootCooldown = 0.5f;
+        public float shootInterval = 0.5f;
 
-        private float nextShootTime;
+        private float timer;
 
+        // Вызывается каждый кадр
         void Update()
         {
-            AimAtMouse();
+            timer += Time.deltaTime;
 
-            if (Input.GetMouseButton(0) && Time.time >= nextShootTime)
+            // Арбалет стреляет сам, как только прошла пауза
+            if (timer >= shootInterval)
             {
+                timer = 0f;
                 Shoot();
-                nextShootTime = Time.time + shootCooldown;
             }
         }
 
-        private void AimAtMouse()
-        {
-            Vector3 mousePosition = Camera.main.ScreenToWorldPoint(Input.mousePosition);
-            Vector2 aimDirection = mousePosition - transform.position;
-            float angle = Mathf.Atan2(aimDirection.y, aimDirection.x) * Mathf.Rad2Deg;
-            transform.rotation = Quaternion.Euler(0f, 0f, angle);
-        }
-
-        public void Shoot()
+        // Создаёт стрелу в точке выстрела
+        private void Shoot()
         {
             Instantiate(boltPrefab, shootPoint.position, transform.rotation);
         }

@@ -15,7 +15,6 @@ namespace Lessons.M2.Y4
         {
             UpgradeClickPower(2);
             Debug.Log("Старт. Сила клика: " + clickPower);
-            UpdateScoreText();
         }
 
         private void Update()

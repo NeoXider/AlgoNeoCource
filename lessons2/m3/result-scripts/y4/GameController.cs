@@ -12,20 +12,13 @@ namespace Lessons.M3.Y4
 
         private float score;
 
-        private void Start()
-        {
-            gameOverPanel.SetActive(false);
-        }
-
         private void Update()
         {
-            if (isGameOver)
+            if (!isGameOver)
             {
-                return;
+                score += Time.deltaTime;
+                scoreText.text = ((int)score).ToString();
             }
-
-            score += Time.deltaTime;
-            scoreText.text = ((int)score).ToString();
         }
 
         public void GameOver()

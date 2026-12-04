@@ -20,7 +20,7 @@ namespace Lessons.M3.Y2
         {
             transform.position += Vector3.right * speed * Time.deltaTime;
 
-            Debug.DrawRay(transform.position, Vector3.down * rayDistance, Color.red);
+            Debug.DrawRay(transform.position, Vector3.down * rayDistance, Color.red, 0f, false);
             isGrounded = Physics.Raycast(transform.position, Vector3.down, rayDistance);
 
             bool jumpPressed = Input.GetKeyDown(KeyCode.Space) || Input.GetMouseButtonDown(0);
@@ -32,7 +32,7 @@ namespace Lessons.M3.Y2
 
         private void Jump()
         {
-            rb.velocity = new Vector3(0, jumpForce, 0);
+            rb.linearVelocity = new Vector3(0, jumpForce, 0);
         }
     }
 }

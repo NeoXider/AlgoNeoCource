@@ -31,7 +31,9 @@ rules:
 1. Студент выполняет задание в Unity.
 2. Нажимает `Проверить`.
 3. Плагин выполняет правила из `rules`.
-4. Результат появляется под кнопкой и в консоли Unity.
+4. Результат появляется в карточке задания (у каждого пункта `✓`, `!` или `✕` с подсказкой) и в консоли Unity. Карточка запоминает результат: после возврата на слайд он виден снова.
+
+Полная спецификация формата — в плагине: `Assets/_AlgoNeoCourse/Docs/CourseMarkdownSpec.md`, раздел «Автопроверки». Этот справочник описывает плагин версии 1.9 и новее.
 
 ## Синтаксис
 
@@ -65,18 +67,34 @@ rules:
   - contains: "код"
 ````
 
-> **Важно:** `component_exists` пишется только многострочно. Инлайн-форма через фигурные скобки парсером не читается, и проверка молча не выполнится.
+У `component_exists` и `field` параметры можно записать и в одну строку, в фигурных скобках:
+
+````yaml
+rules:
+  - component_exists: { object: "Player", type: "Rigidbody2D" }
+  - field: { object: "Main Camera", type: "Camera", name: "orthographicSize", equals: 5, optional: true }
+````
+
+Неизвестный или повторный ключ внутри `{ ... }` — ошибка разбора: такое правило всегда проваливает проверку. Не смешивайте одну строку `{ ... }` и параметры на следующих строках.
 
 ## Поддерживаемые правила
 
-Поддерживаются только:
+| Правило | Что проверяет |
+|----|----|
+| `object_exists` | объект с таким именем в загруженных сценах |
+| `component_exists` | компонент на объекте сцены (`object`) или на префабе (`prefab`) |
+| `field` | значение поля или свойства компонента — см. [`field`](#field) |
+| `scene_name` | открытая сцена с таким именем |
+| `filename` | файл в проекте |
+| `contains` | строка в файле ближайшего `filename` выше |
+| `onclick` | действие в списке `On Click ()` у кнопки — см. [`onclick`](#onclick) |
+| `event` | действие в любом `UnityEvent` компонента (слайдер, переключатель, свой скрипт) — см. [`event`](#event) |
+| `build_scene` | сцена включена в `Build Profiles → Scene List` — см. [`build_scene`](#build_scene) |
+| `player_setting` | значение в `Project Settings → Player` — см. [`player_setting`](#player_setting) |
 
-- `object_exists`
-- `component_exists`
-- `filename`
-- `contains`
+К любому правилу можно добавить `optional: true` — см. [Дополнительные правила](#дополнительные-правила-optional-true).
 
-Любые другие ключи проверяющий молча пропускает. Если в блоке нет ни одного распознанного правила, блок станет «всегда зелёным».
+Неизвестное правило — ошибка разбора: карточка его провалит, а `Tools → AlgoNeoCourse → Settings → Validate Lessons` сообщит о нём автору. Блок без правил тоже ошибка, «всегда зелёных» блоков больше нет.
 
 ### `object_exists`
 
@@ -98,7 +116,7 @@ rules:
 
 ### `component_exists`
 
-Проверяет компонент на объекте. Формат только многострочный:
+Проверяет компонент на объекте сцены (`object`) или на префабе (`prefab`, экземпляр на сцене не нужен). Многострочная запись:
 
 ```yaml
 rules:
@@ -211,6 +229,78 @@ rules:
 > - держать один `filename` на блок `check` (несколько файлов — несколько блоков);
 > - не использовать в `contains` двоеточия и кавычки — проверяйте более короткий
 >   и гибкий фрагмент (например, `currencyText.text` вместо целой строки со строковым литералом).
+
+### `field`
+
+Сравнивает значение поля или свойства компонента с числом из урока. Нужны источник (`object` или `prefab`), `type`, `name` и одно сравнение: `equals` или `count`.
+
+````check
+rules:
+  - field: { object: "Main Camera", type: "Camera", name: "orthographicSize", equals: 5 }
+  - field: { prefab: "Bolt", type: "Rigidbody2D", name: "bodyType", equals: "Kinematic" }
+  - field: { prefab: "EnemyShip/ShootPoint", type: "Transform", name: "localPosition", equals: "0, -0.55, 0", optional: true }
+````
+
+- `name` — имя члена C#, а не подпись в инспекторе: `Size` камеры — `orthographicSize`, `Order in Layer` — `sortingOrder`, `Is Trigger` — `isTrigger`, `Font Size` — `fontSize`. Точка задаёт путь: `main.duration`.
+- `equals` понимает числа (допуск `0.01`, свой — через `tolerance`), `true`/`false`, enum по имени, текст, векторы `"0, 1, 0"`, цвета `"#RRGGBB"` и ссылки на объекты по имени (`none` — поле пустое).
+- `equals: any` (или `задано`, `заполнено`) — поле не пустое, значение любое. Для слотов, куда ученик кладёт свой ассет: `field: { object: "Player", type: "ClickerGame", name: "clickClip", equals: any }`. Пустое поле — подсказка «сейчас пусто, в уроке поле должно быть заполнено».
+- `count` сравнивает длину массива или списка.
+- `prefab: "Имя/Дочерний"` — дочерний объект префаба.
+
+При несовпадении ученик видит подсказку «сейчас X, в уроке Y».
+
+### `onclick`
+
+Проверяет список `On Click ()` у кнопки: есть ли действие «объект → метод». Нужны `object` (кнопка на сцене, путь `"Panel/Button"` и выключенные объекты подходят), `target` (имя объекта, который перетащили в поле события) и `method` (имя метода без скобок).
+
+````check
+rules:
+  - onclick: { object: "RestartButton", target: "GameController", method: "Restart" }
+````
+
+У кнопки с несколькими действиями — по правилу на каждое; порядок не проверяется. Если действия нет, подсказка перечисляет, что сейчас в списке.
+
+### `event`
+
+То же, что `onclick`, но для любого события `UnityEvent`, настроенного в Inspector: `Slider.onValueChanged`, `Toggle.onValueChanged`, `public UnityEvent onDeath` в своём скрипте. Источник — `object` или `prefab`, как у `field`; `type` — компонент, `name` — имя события в C#.
+
+````check
+rules:
+  - event: { object: "VolumeSlider", type: "Slider", name: "onValueChanged", target: "AudioManager", method: "SetVolume" }
+  - event: { prefab: "Enemy", type: "Health", name: "onDeath", target: "Enemy", method: "Explode" }
+````
+
+`onclick` — короткая запись для `event` с `type: "Button"` и `name: "onClick"`. Подписки из кода (`AddListener`) появляются только во время игры, их ни одно правило не видит — такой код проверяйте через `contains`.
+
+### `build_scene`
+
+Проверяет `File → Build Profiles → Scene List`: сцена есть в списке и отмечена галочкой. С `first: true` она ещё и первая отмеченная — именно её открывает собранная игра.
+
+````check
+rules:
+  - build_scene: "DinoGame"
+  - build_scene: { name: "DinoGame", first: true }
+````
+
+### `player_setting`
+
+Сравнивает значение из `Edit → Project Settings → Player` (статическое свойство `PlayerSettings`) так же, как `field`: числа, `true`/`false`, enum по имени.
+
+````check
+rules:
+  - player_setting: { name: "fullScreenMode", equals: Windowed, optional: true }
+  - player_setting: { name: "defaultScreenWidth", equals: 540, optional: true }
+````
+
+Имена — как в C#: `Fullscreen Mode` — `fullScreenMode`, `Default Screen Width` — `defaultScreenWidth`, `Resizable Window` — `resizableWindow`.
+
+### Дополнительные правила (`optional: true`)
+
+Без `optional` правило обязательное — старые уроки засчитываются как раньше. С `optional: true` невыполненное правило не мешает зачёту: задание засчитано с замечанием, у пункта янтарный `!` и подсказка. Выполнено всё — «идеально».
+
+Делайте дополнительными значения на вкус: размер камеры, позиции, цвета, громкость. То, без чего игра сломается (компонент, `Is Trigger`, ссылка на префаб), оставляйте обязательным.
+
+Ошибка в самом правиле (опечатка в ключе, `field` без `name`) проваливает проверку даже у дополнительного правила.
 
 ## Комбинированные проверки
 
@@ -515,24 +605,9 @@ rules:
 
 ## Отладка
 
-Чтобы видеть подробности в консоли:
-
-1. Откройте `Project Settings`
-2. Найдите секцию `AlgoNeoCourse`
-3. Включите `Validation → Debug Render Check Blocks`
-
-Пример вывода:
-
-```
-=== Check Results ===
-✓ object_exists: "Player"
-✓ component_exists: "Player" has "Rigidbody"
-✓ filename: "PlayerController.cs"
-✓ contains: "public class PlayerController"
-✗ contains: "void Update()"
-
-Result: 4/5 passed
-```
+- `Tools → AlgoNeoCourse → Settings → Validate Lessons` разбирает все блоки `check` тем же движком, что и карточка, и сообщает о правилах, которые у ученика никогда не пройдут.
+- `Tools → AlgoNeoCourse → Settings → Open Validation Settings` → `Debug Show Check Source` показывает под карточкой исходный блок `check`.
+- В консоли после «Проверить» печатается отчёт: дополнительные правила помечены `[дополнительно]`, итог — `Итого: a/b, дополнительно: c/d`.
 
 ### Частые проблемы
 
@@ -559,7 +634,7 @@ Result: 4/5 passed
 - Компонент не добавлен
 - Неправильный тип: например, `Rigidbody2D` вместо `Rigidbody`
 - Ошибка в имени объекта
-- `component_exists` записан не многострочно
+- Компонент стоит на префабе, а правило ищет на сцене: используйте `prefab:` вместо `object:`
 
 ## Шаблоны для копирования
 

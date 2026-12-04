@@ -5,62 +5,64 @@ namespace Lessons.M5.Y4
     public class EnemyUnit : MonoBehaviour
     {
         public int maxHealth = 3;
-        public float moveSpeed = 2f;
-        public GameManager gameManager;
-        public int reward = 3;
-        public GameObject deathEffectPrefab;
+        public float moveSpeed = 1.2f;
+        public int wallDamage = 1;
+        public int reward = 2;
 
         private int currentHealth;
 
+        // Вызывается один раз при появлении врага
         void Start()
         {
             currentHealth = maxHealth;
         }
 
+        // Вызывается каждый кадр
         void Update()
         {
-            transform.Translate(Vector3.left * moveSpeed * Time.deltaTime, Space.World);
+            // Идём вниз, к стене
+            transform.position += Vector3.down * moveSpeed * Time.deltaTime;
         }
 
-        public bool IsAlive()
-        {
-            return currentHealth > 0;
-        }
-
+        // Получает урон от стрелы
         public void TakeDamage(int damage)
         {
+            // Уже побеждённый враг урон не получает
+            if (currentHealth <= 0)
+            {
+                return;
+            }
+
             currentHealth -= damage;
-            if (!IsAlive())
+
+            if (currentHealth <= 0)
             {
                 Die();
             }
         }
 
+        // Гибель врага: награда и исчезновение
+        private void Die()
+        {
+            // Кошелёк на сцене один — находим его и отдаём награду
+            Wallet wallet = FindAnyObjectByType<Wallet>();
+            wallet.AddCoins(reward);
+
+            Destroy(gameObject);
+        }
+
+        // Вызывается, когда враг коснулся другого коллайдера
         void OnTriggerEnter2D(Collider2D other)
         {
-            DefensePoint defensePoint = other.GetComponent<DefensePoint>();
+            DefensePoint wall = other.GetComponent<DefensePoint>();
 
-            if (defensePoint == null)
+            // Это не стена — идём дальше
+            if (wall == null)
             {
                 return;
             }
 
-            defensePoint.TakeDamage(1);
-            Destroy(gameObject);
-        }
-
-        private void Die()
-        {
-            if (deathEffectPrefab != null)
-            {
-                Instantiate(deathEffectPrefab, transform.position, Quaternion.identity);
-            }
-
-            if (gameManager != null)
-            {
-                gameManager.AddCurrency(reward);
-            }
-
+            wall.TakeDamage(wallDamage);
             Destroy(gameObject);
         }
     }

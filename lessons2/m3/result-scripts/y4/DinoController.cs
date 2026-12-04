@@ -10,36 +10,34 @@ namespace Lessons.M3.Y4
 
         private Rigidbody rb;
         private bool isGrounded;
-        private GameController gameController;
+        private GameController gc;
 
         private void Awake()
         {
             rb = GetComponent<Rigidbody>();
-            gameController = FindFirstObjectByType<GameController>();
+            gc = FindAnyObjectByType<GameController>();
         }
 
         private void Update()
         {
-            if (gameController.isGameOver)
+            if (!gc.isGameOver)
             {
-                return;
-            }
+                transform.position += Vector3.right * speed * Time.deltaTime;
 
-            transform.position += Vector3.right * speed * Time.deltaTime;
+                Debug.DrawRay(transform.position, Vector3.down * rayDistance, Color.red, 0f, false);
+                isGrounded = Physics.Raycast(transform.position, Vector3.down, rayDistance);
 
-            Debug.DrawRay(transform.position, Vector3.down * rayDistance, Color.red);
-            isGrounded = Physics.Raycast(transform.position, Vector3.down, rayDistance);
-
-            bool jumpPressed = Input.GetKeyDown(KeyCode.Space) || Input.GetMouseButtonDown(0);
-            if (isGrounded && jumpPressed)
-            {
-                Jump();
+                bool jumpPressed = Input.GetKeyDown(KeyCode.Space) || Input.GetMouseButtonDown(0);
+                if (isGrounded && jumpPressed)
+                {
+                    Jump();
+                }
             }
         }
 
         private void Jump()
         {
-            rb.velocity = new Vector3(0, jumpForce, 0);
+            rb.linearVelocity = new Vector3(0, jumpForce, 0);
         }
     }
 }
