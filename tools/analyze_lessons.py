@@ -14,7 +14,7 @@ Examples:
 Besides the methodology norms the script also validates every ```check block:
 each `contains` is bound to the nearest preceding `filename` (the same way the
 Unity checker does) and must literally occur in the matching
-result-scripts/<lesson>/<file>. It also measures code load: size of csharp
+source/<module>/<lesson>/<file> (the code a student has at the end of the lesson). It also measures code load: size of csharp
 blocks, streaks of consecutive code slides and the size of practice sections.
 
 Difficulty (0–100) adds weighted C# concept load (30%), Unity load (5%), code lines (25%),
@@ -126,7 +126,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--skip-contains",
         action="store_true",
-        help="Do not verify check/contains rules against result-scripts sources.",
+        help="Do not verify check/contains rules against the source/ lesson snapshots.",
     )
     parser.add_argument(
         "--allow-quiz-without-explanations",
@@ -513,7 +513,7 @@ def repeated_checks(path: Path, check_blocks: list[Block]) -> list[str]:
     Two cases: every rule was already checked earlier in this lesson, or the block looks only
     at script text that the previous lesson's result scripts already contain.
     """
-    previous_dir = path.parent / "result-scripts" / f"y{lesson_number(path) - 1}"
+    previous_dir = lesson_source_dir(path).parent / f"y{lesson_number(path) - 1}"
     previous_sources: dict[str, str | None] = {}
 
     def in_previous(filename: str, term: str | None) -> bool:
@@ -543,7 +543,7 @@ def repeated_checks(path: Path, check_blocks: list[Block]) -> list[str]:
 
 def verify_checks(path: Path, check_blocks: list[Block]) -> tuple[int, int, list[str]]:
     """Check that every `contains` literally occurs in the matching result script."""
-    scripts_dir = path.parent / "result-scripts" / path.stem
+    scripts_dir = lesson_source_dir(path)
     checked = 0
     failed = 0
     notes: list[str] = []
@@ -693,6 +693,11 @@ def score_issues(issues: list[str]) -> int:
         else:
             score -= 5
     return max(score, 0)
+
+
+def lesson_source_dir(path: Path) -> Path:
+    """Code snapshot at the end of a lesson: lessons2/m5/y3.md -> source/m5/y3."""
+    return path.resolve().parents[2] / "source" / path.parent.name / path.stem
 
 
 def lesson_number(path: Path) -> int:
